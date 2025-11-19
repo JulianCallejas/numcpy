@@ -2,9 +2,10 @@
 import argparse
 import asyncio
 import logging
+import platform
 import signal
 import sys
-from pathlib import Path
+from typing import Optional, Set
 
 from .config import load_config
 from .server import MCPServer
@@ -46,42 +47,97 @@ def setup_logging(level: str = "info"):
     )
 
 
-async def run_server(config):
-    """Run the MCP server with the given configuration."""
-    server = MCPServer(config)
+class ServerRunner:
+    """Cross-platform server runner with proper signal handling."""
     
-    # Handle graceful shutdown
-    loop = asyncio.get_running_loop()
-    stop_event = asyncio.Event()
-    
-    def signal_handler():
-        logger.info("Shutdown signal received, stopping server...")
-        stop_event.set()
-    
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, signal_handler)
-    
-    try:
-        # Start the server
-        server_task = asyncio.create_task(server.start())
+    def __init__(self, config):
+        self.config = config
+        self.server = MCPServer(config)
+        self.stop_event = asyncio.Event()
+        self.tasks: Set[asyncio.Task] = set()
+        self.original_signal_handlers = {}
+        self.loop: Optional[asyncio.AbstractEventLoop] = None
+        self.logger = logging.getLogger(__name__)
         
-        # Wait for stop event
-        await stop_event.wait()
+    def _signal_handler(self, signame: str) -> None:
+        """Handle OS signals for graceful shutdown."""
+        logger.info(f"Received {signame} signal, shutting down...")
+        self.stop_event.set()
         
-        # Stop the server
-        server_task.cancel()
+    async def _monitor_signals(self) -> None:
+        """Monitor for signals or stop events."""
+        while not self.stop_event.is_set():
+            await asyncio.sleep(0.1)
+        
+    async def _run_server(self) -> None:
+        """Run the server until stopped."""
         try:
-            await server_task
+            await self.server.start()
+            await self.stop_event.wait()
         except asyncio.CancelledError:
-            pass
-            
-        await server.stop()
-        
-    except Exception as e:
-        logger.exception("Error in server")
-        return 1
+            logger.info("Server task cancelled")
+        except Exception as e:
+            logger.exception("Error in server")
+            raise
+        finally:
+            await self.server.stop()
     
-    return 0
+    async def run(self) -> int:
+        """Run the server with proper signal handling."""
+        self.loop = asyncio.get_running_loop()
+        
+        # Set up signal handlers based on platform
+        if platform.system() == 'Windows':
+            # Windows signal handling
+            self.logger.info("Running on Windows - using alternative signal handling")
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                try:
+                    self.loop.add_signal_handler(sig, lambda s=sig: self._signal_handler(s.name))
+                except (NotImplementedError, RuntimeError) as e:
+                    self.logger.warning("Could not add signal handler for %s: %s", sig.name, str(e))
+        else:
+            # Unix signal handling
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                self.original_signal_handlers[sig] = signal.getsignal(sig)
+                signal.signal(sig, lambda s, f: self._signal_handler(signal.Signals(s).name))
+        
+        # Create tasks
+        server_task = asyncio.create_task(self._run_server())
+        signal_task = asyncio.create_task(self._monitor_signals())
+        self.tasks.update({server_task, signal_task})
+        
+        try:
+            # Wait for the first task to complete
+            done, pending = await asyncio.wait(
+                self.tasks, return_when=asyncio.FIRST_COMPLETED
+            )
+            
+            # Cancel all running tasks
+            for task in pending:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+                    
+        except Exception as e:
+            logger.exception("Unexpected error in server runner")
+            return 1
+            
+        return 0
+        
+    def __del__(self):
+        """Clean up signal handlers."""
+        if platform.system() != 'Windows' and hasattr(self, 'original_signal_handlers'):
+            for sig, handler in self.original_signal_handlers.items():
+                if callable(handler):
+                    signal.signal(sig, handler)
+
+
+async def run_server(config):
+    """Run the server with the given configuration."""
+    runner = ServerRunner(config)
+    return await runner.run()
 
 
 def main():
@@ -106,7 +162,7 @@ def main():
     
     # Log configuration
     logger.info("Starting NumPy MCP Server")
-    logger.info("Configuration: %s", config.dict())
+    logger.info("Configuration: %s", config.model_dump())
     
     # Run the server
     try:

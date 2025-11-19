@@ -85,12 +85,12 @@ class MCPServer:
 
     def _setup_routes(self) -> None:
         """Set up API routes."""
-        @self.app.get("/health")
+        @self.app.api_route("/health", methods=["GET", "HEAD"])
         async def health_check() -> Dict[str, str]:
             """Health check endpoint."""
             return {"status": "healthy"}
 
-        @self.app.get("/.well-known/mcp")
+        @self.app.api_route("/.well-known/mcp", methods=["GET", "HEAD"])
         async def mcp_discovery() -> Dict[str, Any]:
             """MCP discovery endpoint."""
             return {
