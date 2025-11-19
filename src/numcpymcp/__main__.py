@@ -1,9 +1,13 @@
 """Main entry point for the NumPy MCP server."""
 import argparse
+import asyncio
 import logging
+import signal
+import sys
 from pathlib import Path
 
 from .config import load_config
+from .server import MCPServer
 
 
 def parse_args():
@@ -42,6 +46,44 @@ def setup_logging(level: str = "info"):
     )
 
 
+async def run_server(config):
+    """Run the MCP server with the given configuration."""
+    server = MCPServer(config)
+    
+    # Handle graceful shutdown
+    loop = asyncio.get_running_loop()
+    stop_event = asyncio.Event()
+    
+    def signal_handler():
+        logger.info("Shutdown signal received, stopping server...")
+        stop_event.set()
+    
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, signal_handler)
+    
+    try:
+        # Start the server
+        server_task = asyncio.create_task(server.start())
+        
+        # Wait for stop event
+        await stop_event.wait()
+        
+        # Stop the server
+        server_task.cancel()
+        try:
+            await server_task
+        except asyncio.CancelledError:
+            pass
+            
+        await server.stop()
+        
+    except Exception as e:
+        logger.exception("Error in server")
+        return 1
+    
+    return 0
+
+
 def main():
     """Main entry point for the MCP server."""
     args = parse_args()
@@ -66,9 +108,16 @@ def main():
     logger.info("Starting NumPy MCP Server")
     logger.info("Configuration: %s", config.dict())
     
-    # TODO: Initialize and start MCP server
-    logger.info("MCP server starting on %s:%s", config.server.host, config.server.port)
+    # Run the server
+    try:
+        return asyncio.run(run_server(config))
+    except KeyboardInterrupt:
+        logger.info("Server stopped by user")
+        return 0
+    except Exception as e:
+        logger.exception("Failed to start server")
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
