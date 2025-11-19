@@ -1,0 +1,178 @@
+MCP Server Specification — NumPy Calculation Engine (nmcp)
+This MCP server provides a secure, validated, NumPy-powered mathematical computation engine that an AI assistant can use to perform both basic and advanced numerical operations.
+The goal is for the AI to focus on logic while delegating all numeric computation to this tool.
+
+1. Overview
+The server exposes a unified namespace called nmcp.*, providing safe access to NumPy functions.
+It supports two kinds of input:
+Structured JSON requests
+Mathematical expressions written in text, such as:
+3 * nmcp.sin(0.5) + nmcp.sqrt(9)
+The server must parse, validate, evaluate, and return results in a detailed structured format, including:
+Each function executed
+Each subresult
+A medium-detail operation tree that respects operator precedence
+The final result
+All expression parsing is performed using Python AST with strict validation.
+
+2. Expression Parsing (AST + Strict Validation)
+Mathematical expressions are parsed with:
+ast.parse(expression, mode="eval")
+
+Allowed AST nodes
+Expression
+BinOp (operators: Add, Sub, Mult, Div, Pow, Mod)
+UnaryOp (UAdd, USub)
+Call
+Name
+Constant
+Forbidden nodes (must produce a validation error)
+Attribute
+Subscript
+Assign
+Lambda
+Dict, List, Tuple (unless from structured JSON)
+Any node outside the allowed set
+If a disallowed node is detected, the MCP must return:
+{
+  "error": {
+    "type": "ValidationError",
+    "message": "Node type 'X' is not allowed."
+  }
+}
+
+
+3. Function Whitelisting
+All callable names must be referenced using the prefix:
+nmcp.<function>
+Examples:
+nmcp.sin
+nmcp.sqrt
+nmcp.dot
+nmcp.log
+The server maintains an internal whitelist of allowed functions.
+By default, this includes a set of common mathematical, algebraic, and array-related NumPy functions.
+Additionally, the server may optionally allow full NumPy access as long as:
+The function name starts with nmcp.
+The resolved function exists inside NumPy
+It passes internal safety checks
+Any unrecognized or forbidden function name must return:
+{
+  "error": {
+    "type": "FunctionNotAllowed",
+    "message": "Function 'nmcp.xxx' is not allowed."
+  }
+}
+
+
+4. Array Size Limits
+To prevent excessive memory usage, any function that creates or increases arrays must respect a maximum size, configured by:
+NMCP_MAX_ARRAY_SIZE
+
+Default: 100,000 elements
+Before completing any array creation or transformation, the server must check:
+if array.size > MAX_ARRAY_SIZE:
+    raise ValueError("Array too large.")
+
+This must be returned as:
+{
+  "error": {
+    "type": "ArrayLimitExceeded",
+    "message": "Array too large."
+  }
+}
+
+
+5. Execution Model
+The MCP should evaluate expressions by:
+Parsing and validating the AST
+Converting the AST into an internal execution tree
+Evaluating subexpressions in correct hierarchical order
+Executing all required NumPy calls
+Recording each executed function + result
+Returning a final structured result
+
+6. Required Output Format
+All successful executions must return a structured detailed report in this shape:
+{
+  "executed": [
+    {
+      "function": "nmcp.sin",
+      "args": [0.5],
+      "result": 0.4794255386
+    },
+    {
+      "function": "nmcp.sqrt",
+      "args": [9],
+      "result": 3.0
+    },
+    {
+      "operation_tree": {
+        "type": "BinOp",
+        "operator": "Add",
+        "left": {
+          "type": "BinOp",
+          "operator": "Mult",
+          "left": 3,
+          "right": {
+            "call": "nmcp.sin(0.5)"
+          }
+        },
+        "right": {
+          "call": "nmcp.sqrt(9)"
+        }
+      }
+    }
+  ],
+  "final_result": 4.4382766158
+}
+
+Operation Tree Requirements
+Medium detail (not raw AST, not overly simplified)
+Must include:
+Node type
+Operator type
+Nested structure for left/right operands
+Calls expressed as nmcp.funcname(args)
+Must reflect the exact operator precedence of the input
+
+7. Error Handling
+All errors should follow this structure:
+{
+  "error": {
+    "type": "<ErrorType>",
+    "message": "<Human-readable description>"
+  }
+}
+
+Example error types:
+ValidationError
+FunctionNotAllowed
+ArrayLimitExceeded
+EvaluationError
+ParseError
+
+8. Supported Call Types
+A) Text Expression Mode
+User sends a string expression such as:
+3 * nmcp.sin(0.5) + nmcp.sqrt(9)
+
+The MCP must parse and evaluate using the AST engine.
+B) Structured JSON Mode
+The MCP may also receive structured calls such as:
+{
+  "operation": "nmcp.sin",
+  "args": [0.5]
+}
+
+The server must validate the function and arguments, then execute it normally.
+
+9. General Behavior Requirements
+Never use eval() or execute arbitrary Python code.
+All logic must go through AST validation and NumPy-safe calls.
+Respect operator precedence.
+Track all executed functions.
+Ensure deterministic results.
+Avoid exposing Python internals or arbitrary object attributes.
+
+if you have any questions about this we can discuss it. Start by creating the project description, specification, features and  constraints, and then you can build the execution plan
