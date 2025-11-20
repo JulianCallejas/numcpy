@@ -1,4 +1,4 @@
-"""Main entry point for the NumPy MCP server."""
+"""Main entry point for the NuMCPy NumPy MCP server."""
 import argparse
 import asyncio
 import logging
@@ -13,7 +13,7 @@ from .server import MCPServer
 
 def parse_args():
     """Parse command line arguments."""
-    parser = argparse.ArgumentParser(description="NumPy MCP Server")
+    parser = argparse.ArgumentParser(description="NuMCPy NumPy MCP Server")
     parser.add_argument(
         "--config",
         type=str,
@@ -161,7 +161,7 @@ def main():
     logger = logging.getLogger(__name__)
     
     # Log configuration
-    logger.info("Starting NumPy MCP Server")
+    logger.info("Starting NuMCPy - NumPy MCP Server")
     logger.info("Configuration: %s", config.model_dump())
     
     # Run the server

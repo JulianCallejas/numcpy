@@ -29,22 +29,66 @@
 ## Phase 2: Core Functionality (Weeks 2-3)
 
 ### 2.1 MCP Server Implementation
-- [ ] Set up MCP server class
-- [ ] Implement MCP protocol handlers
-- [ ] Add MCP resource management
-- [ ] Set up MCP service discovery
+- [x] Set up MCP server class
+  - [x] Implemented MCPServer with proper initialization and lifecycle management
+  - [x] Added resource management and cleanup
+  - [x] Set up request/response tracking and metrics
+- [x] Implement MCP protocol handlers
+  - [x] Added JSON-RPC 2.0 compliant request/response handling
+  - [x] Implemented core MCP methods (evaluate, list_functions, get_config)
+  - [x] Added proper error handling and validation
+- [x] Add MCP resource management
+  - [x] Implemented resource initialization and cleanup
+  - [x] Added request tracking and metrics
+  - [x] Set up evaluation caching (placeholder)
+- [x] Set up MCP service discovery
+  - [x] Enhanced MCP discovery endpoint with metadata
+  - [x] Added method documentation and capabilities
+  - [x] Improved health check endpoint with metrics
 
 ### 2.2 AST Parser & Validation
-- [ ] Implement MCP-compatible expression parser using `ast`
-- [ ] Create node validator with whitelist for `numcpy.` namespace
-- [ ] Add support for mathematical operations in MCP context
-- [ ] Implement MCP-compliant function call validation
+- [x] Implement MCP-compatible expression parser using `ast`
+  - [x] Created parser module with `parse_expression` function
+  - [x] Added support for basic arithmetic and boolean operations
+  - [x] Implemented function call parsing and validation
+  - [x] Added support for list and dictionary literals
+- [x] Create node validator with whitelist for `numcpy.` namespace
+  - [x] Implemented `ExpressionValidator` class
+  - [x] Added whitelists for built-ins, math, and numpy functions
+  - [x] Added security checks for attribute access
+  - [x] Implemented proper error handling and reporting
+- [x] Add support for mathematical operations in MCP context
+  - [x] Integrated with Python's `math` module
+  - [x] Added support for NumPy operations
+  - [x] Implemented safe evaluation of mathematical expressions
+  - [x] Added support for comparison and boolean operations
+- [x] Implement MCP-compliant function call validation
+  - [x] Added function call validation
+  - [x] Implemented argument validation
+  - [x] Added support for keyword arguments
+  - [x] Implemented proper error handling for invalid calls
 
 ### 2.3 Evaluation Engine
-- [ ] Implement MCP service interface for evaluation
-- [ ] Add operation tree generation for MCP responses
-- [ ] Implement array size validation with MCP error handling
-- [ ] Format results according to MCP specifications
+- [x] Implement MCP service interface for evaluation
+  - [x] Created `EvaluationEngine` class with async/sync evaluation methods
+  - [x] Added support for expression context and variables
+  - [x] Implemented proper error handling and result formatting
+  - [x] Added configuration options for evaluation limits
+- [x] Add operation tree generation for MCP responses
+  - [x] Implemented AST traversal for operation tree generation
+  - [x] Added support for all major expression types
+  - [x] Included metadata in operation tree nodes
+  - [x] Added depth limiting for complex expressions
+- [x] Implement array size validation with MCP error handling
+  - [x] Added `ArraySizeError` for size limit violations
+  - [x] Implemented shape validation and broadcasting checks
+  - [x] Added array metadata extraction
+  - [x] Integrated with evaluation context
+- [x] Format results according to MCP specifications
+  - [x] Implemented MCP-compliant JSON serialization
+  - [x] Added support for NumPy arrays and special values
+  - [x] Included rich type information in responses
+  - [x] Added error formatting with MCP error codes
 
 ## Phase 3: MCP Integration (Week 4)
 
