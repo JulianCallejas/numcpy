@@ -77,7 +77,13 @@ class EvaluationEngine:
         try:
             # Parse and validate the expression
             node = parse_expression(expression)
-            validate_expression(node)
+            # Pass allowed modules for validation
+            allowed_modules = {
+                'math': {k: v for k, v in __import__('math').__dict__.items() if not k.startswith('_')},
+                'numpy': {k: v for k, v in np.__dict__.items() if not k.startswith('_')},
+                'np': {k: v for k, v in np.__dict__.items() if not k.startswith('_')},
+            }
+            validate_expression(node, allowed_modules=allowed_modules)
             
             # Prepare evaluation context
             eval_context = self._prepare_context(context or {})

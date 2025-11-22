@@ -21,6 +21,8 @@ from .middleware.error_handling import (
     ExceptionHandlerMiddleware,
     ExceptionHandlerRoute,
 )
+from .evaluation.engine import EvaluationEngine
+from .parser.parser import SAFE_BUILTINS, SAFE_MATH, SAFE_NUMPY
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +61,13 @@ class MCPServer:
         self.config = config or Config()
         self._server = None
         self._resources = {}
+        
+        # Initialize evaluation engine
+        self.evaluation_engine = EvaluationEngine(config={
+            'max_array_size': getattr(self.config, 'max_array_size', 1_000_000),
+            'max_recursion_depth': getattr(self.config, 'max_recursion_depth', 10),
+            'timeout': getattr(self.config, 'timeout', 10.0),
+        })
         
         # Initialize FastAPI application with MCP-specific settings
         self.app = FastAPI(
@@ -288,18 +297,30 @@ class MCPServer:
                 "params": {
                     "expression": {"type": "string", "required": True, "description": "Mathematical expression to evaluate"},
                     "variables": {"type": "object", "required": False, "description": "Optional variables to use in the expression"},
+                    "include_tree": {"type": "boolean", "required": False, "description": "Include operation tree in response (default: true)"},
                 },
-                "returns": {"type": "any", "description": "Result of the evaluation"},
+                "returns": {"type": "object", "description": "Result of the evaluation with metadata"},
+            },
+            "execute": {
+                "description": "Execute a structured JSON request with multiple expressions",
+                "params": {
+                    "operations": {"type": "array", "required": True, "description": "Array of operations to execute"},
+                    "context": {"type": "object", "required": False, "description": "Shared context for all operations"},
+                },
+                "returns": {"type": "object", "description": "Results of all operations"},
             },
             "list_functions": {
                 "description": "List available mathematical functions",
-                "params": {},
-                "returns": {"type": "object", "description": "Dictionary of available functions"},
+                "params": {
+                    "category": {"type": "string", "required": False, "description": "Filter by category (builtins, math, numpy)"},
+                    "search": {"type": "string", "required": False, "description": "Search for functions by name"},
+                },
+                "returns": {"type": "object", "description": "Dictionary of available functions organized by category"},
             },
             "get_config": {
                 "description": "Get server configuration",
                 "params": {},
-                "returns": {"type": "object", "description": "Server configuration"},
+                "returns": {"type": "object", "description": "Server configuration including limits and capabilities"},
             },
         }
     
@@ -307,6 +328,7 @@ class MCPServer:
         """Get handler for the specified method."""
         method_handlers = {
             "evaluate": self._handle_evaluate,
+            "execute": self._handle_execute,
             "list_functions": self._handle_list_functions,
             "get_config": self._handle_get_config,
         }
@@ -320,36 +342,241 @@ class MCPServer:
         return method_handlers[method_name]
     
     async def _handle_evaluate(self, params: Dict[str, Any]) -> Any:
-        """Handle evaluate method."""
-        # TODO: Implement actual expression evaluation with AST parsing
-        expression = params.get("expression")
-        variables = params.get("variables", {})
+        """Handle evaluate method.
         
-        # For now, just return a placeholder with the expression
-        return {
+        Evaluates a mathematical expression and returns the result along with
+        metadata including the operation tree.
+        
+        Args:
+            params: Dictionary containing:
+                - expression (str): The mathematical expression to evaluate
+                - variables (dict, optional): Variables to use in the expression
+                - include_tree (bool, optional): Whether to include operation tree
+                
+        Returns:
+            Dictionary containing the evaluation result and metadata.
+        """
+        expression = params.get("expression")
+        if not expression:
+            raise MCPValidationError(
+                message="Expression is required",
+                code="missing_expression",
+            )
+        
+        variables = params.get("variables", {})
+        include_tree = params.get("include_tree", True)
+        
+        # Evaluate the expression
+        result = await self.evaluation_engine.evaluate(
+            expression=expression,
+            context=variables
+        )
+        
+        # Build response
+        response = {
             "expression": expression,
-            "variables": variables,
-            "result": "evaluation_result_placeholder",
+            "success": result.success,
         }
+        
+        if result.success:
+            response["result"] = result.result
+            response["metadata"] = result.metadata
+            
+            # Add operation tree if requested
+            if include_tree:
+                response["operation_tree"] = self.evaluation_engine.generate_operation_tree(
+                    expression=expression,
+                    context=variables
+                )
+        else:
+            response["error"] = result.error
+            
+        return response
     
-    async def _handle_list_functions(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle list_functions method."""
-        # TODO: Implement actual function listing from whitelisted functions
+    async def _handle_execute(self, params: Dict[str, Any]) -> Any:
+        """Handle execute method for batch operations.
+        
+        Executes multiple operations in a structured JSON request format.
+        Each operation can be an expression evaluation with its own variables.
+        
+        Args:
+            params: Dictionary containing:
+                - operations (list): List of operations to execute, each with:
+                    - expression (str): The mathematical expression
+                    - variables (dict, optional): Variables for this operation
+                    - id (str, optional): Identifier for this operation
+                - context (dict, optional): Shared context for all operations
+                
+        Returns:
+            Dictionary containing results for all operations.
+        """
+        operations = params.get("operations", [])
+        if not operations:
+            raise MCPValidationError(
+                message="Operations list is required",
+                code="missing_operations",
+            )
+        
+        if not isinstance(operations, list):
+            raise MCPValidationError(
+                message="Operations must be a list",
+                code="invalid_operations",
+            )
+        
+        shared_context = params.get("context", {})
+        
+        # Process each operation
+        results = []
+        for idx, operation in enumerate(operations):
+            if not isinstance(operation, dict):
+                results.append({
+                    "id": operation.get("id", f"op_{idx}"),
+                    "success": False,
+                    "error": {
+                        "code": "invalid_operation",
+                        "message": "Each operation must be a dictionary"
+                    }
+                })
+                continue
+            
+            expression = operation.get("expression")
+            if not expression:
+                results.append({
+                    "id": operation.get("id", f"op_{idx}"),
+                    "success": False,
+                    "error": {
+                        "code": "missing_expression",
+                        "message": "Expression is required for each operation"
+                    }
+                })
+                continue
+            
+            # Merge shared context with operation-specific variables
+            operation_context = {**shared_context, **operation.get("variables", {})}
+            
+            # Evaluate the expression
+            result = await self.evaluation_engine.evaluate(
+                expression=expression,
+                context=operation_context
+            )
+            
+            # Build operation result
+            op_result = {
+                "id": operation.get("id", f"op_{idx}"),
+                "expression": expression,
+                "success": result.success,
+            }
+            
+            if result.success:
+                op_result["result"] = result.result
+                op_result["metadata"] = result.metadata
+            else:
+                op_result["error"] = result.error
+            
+            results.append(op_result)
+        
+        # Calculate summary statistics
+        successful = sum(1 for r in results if r.get("success", False))
+        failed = len(results) - successful
+        
         return {
-            "functions": [
-                "add", "subtract", "multiply", "divide",
-                "sin", "cos", "tan", "sqrt", "log", "exp"
-            ]
+            "operations": results,
+            "summary": {
+                "total": len(results),
+                "successful": successful,
+                "failed": failed,
+            }
+        }
+
+    async def _handle_list_functions(self, params: Dict[str, Any]) -> Dict[str, Any]:
+        """Handle list_functions method.
+        
+        Returns a comprehensive list of all available functions organized by category.
+        
+        Args:
+            params: Optional parameters:
+                - category (str, optional): Filter by category (builtins, math, numpy)
+                - search (str, optional): Search for functions by name
+                
+        Returns:
+            Dictionary containing available functions organized by category.
+        """
+        category_filter = params.get("category", None)
+        search_term = params.get("search", "").lower()
+        
+        # Build function lists
+        functions = {
+            "builtins": {
+                "description": "Python built-in functions",
+                "functions": list(SAFE_BUILTINS.keys())
+            },
+            "math": {
+                "description": "Mathematical functions from math module",
+                "functions": list(SAFE_MATH.keys())
+            },
+            "numpy": {
+                "description": "NumPy array and mathematical functions",
+                "functions": list(SAFE_NUMPY.keys())
+            }
+        }
+        
+        # Apply category filter
+        if category_filter:
+            if category_filter not in functions:
+                raise MCPValidationError(
+                    message=f"Invalid category: {category_filter}",
+                    code="invalid_category",
+                )
+            functions = {category_filter: functions[category_filter]}
+        
+        # Apply search filter
+        if search_term:
+            for category in functions:
+                functions[category]["functions"] = [
+                    f for f in functions[category]["functions"]
+                    if search_term in f.lower()
+                ]
+        
+        return {
+            "categories": functions,
+            "total_count": sum(len(cat["functions"]) for cat in functions.values()),
+            "namespace": self.config.mcp.namespace,
         }
     
     async def _handle_get_config(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Handle get_config method."""
+        """Handle get_config method.
+        
+        Returns the server configuration including limits and capabilities.
+        
+        Args:
+            params: Optional parameters (currently unused)
+            
+        Returns:
+            Dictionary containing server configuration.
+        """
         return {
-            "service": self.config.mcp.service_name,
-            "version": self.config.mcp.service_version,
-            "namespace": self.config.mcp.namespace,
-            "debug": self.config.server.debug,
-            "max_expression_length": 1000,  # Example configuration
+            "service": {
+                "name": self.config.mcp.service_name,
+                "version": self.config.mcp.service_version,
+                "namespace": self.config.mcp.namespace,
+                "description": self.config.mcp.description,
+            },
+            "server": {
+                "host": self.config.server.host,
+                "port": self.config.server.port,
+                "debug": self.config.server.debug,
+            },
+            "limits": {
+                "max_array_size": self.evaluation_engine.max_array_size,
+                "max_recursion_depth": self.evaluation_engine.max_recursion_depth,
+                "timeout": self.evaluation_engine.timeout,
+            },
+            "capabilities": {
+                "expressions": True,
+                "batch_operations": False,
+                "authentication": False,
+                "operation_tree": True,
+            },
         }
 
     @asynccontextmanager

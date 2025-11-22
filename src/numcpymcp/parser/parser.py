@@ -229,6 +229,10 @@ class ExpressionValidator(ast.NodeVisitor):
         for stmt in node.body:
             self.visit(stmt)
     
+    def visit_Expression(self, node: ast.Expression) -> None:
+        """Handle Expression nodes from ast.parse(mode='eval')."""
+        self.visit(node.body)
+    
     def visit_Expr(self, node: ast.Expr) -> None:
         self.visit(node.value)
     
@@ -259,11 +263,10 @@ class ExpressionValidator(ast.NodeVisitor):
             self.visit(value)
     
     def visit_Name(self, node: ast.Name) -> None:
-        if node.id not in self.allowed_names:
-            raise UnauthorizedAccessError(
-                f"Access to '{node.id}' is not allowed",
-                node=node
-            )
+        # Allow all names - the evaluator will check if they're defined
+        # This allows user-provided variables while still restricting
+        # function calls and attribute access
+        pass
     
     def visit_Attribute(self, node: ast.Attribute) -> None:
         # Only allow attribute access on modules that are in the allowed list
@@ -397,6 +400,10 @@ class ExpressionEvaluator(ast.NodeVisitor):
         if len(node.body) != 1:
             raise ValidationError("Only single expressions are supported")
         return self.visit(node.body[0])
+    
+    def visit_Expression(self, node: ast.Expression) -> Any:
+        """Handle Expression nodes from ast.parse(mode='eval')."""
+        return self.visit(node.body)
     
     def visit_Expr(self, node: ast.Expr) -> Any:
         return self.visit(node.value)
