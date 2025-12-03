@@ -15,6 +15,28 @@ class ServerConfig(BaseModel):
     reload: bool = False
 
 
+class LimitsConfig(BaseModel):
+    """Resource limits configuration."""
+    max_array_size: int = 1_000_000
+    max_recursion_depth: int = 10
+    timeout: float = 10.0
+
+
+class CacheConfig(BaseModel):
+    """Configuration for caching."""
+    enabled: bool = Field(default=True, description="Enable caching")
+    max_size: int = Field(default=1000, description="Maximum number of items in cache")
+    ttl: int = Field(default=300, description="Time to live in seconds")
+
+
+class SecurityConfig(BaseModel):
+    """Configuration for security policies."""
+    max_request_size_bytes: int = Field(default=1024 * 1024, description="Maximum request size in bytes (1MB)")
+    allow_variables: bool = Field(default=True, description="Allow using variables in expressions")
+    allowed_modules: list[str] = Field(default_factory=lambda: ["math", "numpy", "np"], description="List of allowed modules")
+    max_requests_per_minute: int = Field(default=100, description="Maximum number of requests allowed per minute per client")
+
+
 class MCPConfig(BaseModel):
     """MCP service configuration."""
     service_name: str = "numcpy"
@@ -30,6 +52,9 @@ class Config(BaseModel):
     """Application configuration."""
     server: ServerConfig = Field(default_factory=ServerConfig)
     mcp: MCPConfig = Field(default_factory=MCPConfig)
+    limits: LimitsConfig = Field(default_factory=LimitsConfig, description="Resource limits")
+    cache: CacheConfig = Field(default_factory=CacheConfig, description="Caching configuration")
+    security: SecurityConfig = Field(default_factory=SecurityConfig, description="Security configuration")
 
 
 # Default configuration

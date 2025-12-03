@@ -10,6 +10,12 @@ import math
 from decimal import Decimal
 from typing import Any, Dict, Optional, Union
 
+try:
+    import orjson
+    HAS_ORJSON = True
+except ImportError:
+    HAS_ORJSON = False
+
 import numpy as np
 
 # Type aliases
@@ -194,3 +200,21 @@ def to_json_serializable(value: Any) -> JSONType:
     
     # Last resort: convert to string
     return str(value)
+
+
+def fast_dumps(obj: Any) -> bytes:
+    """
+    Serialize object to JSON bytes using the fastest available method.
+    
+    Args:
+        obj: Object to serialize.
+        
+    Returns:
+        JSON bytes.
+    """
+    if HAS_ORJSON:
+        return orjson.dumps(
+            obj,
+            option=orjson.OPT_SERIALIZE_NUMPY | orjson.OPT_NON_STR_KEYS
+        )
+    return json.dumps(obj, cls=MCPEncoder).encode('utf-8')

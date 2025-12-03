@@ -1,40 +1,121 @@
 # NumPy Calculation Engine (MCP Server)
 
-A secure and efficient calculation engine using NumPy, exposed as an MCP (Model-Controller-Presenter) server.
+A secure and efficient calculation engine using NumPy, exposed as an MCP (Model-Controller-Presenter) server. This project provides a robust backend service for performing numerical computations with NumPy, offering a secure way to evaluate mathematical expressions and array operations through a well-defined API.
 
-## Features
+## ✨ Features
 
-- Secure expression evaluation with whitelisted operations
-- MCP protocol implementation for service discovery and communication
-- Support for NumPy's mathematical functions and array operations
-- Type-safe request/response handling with Pydantic
+- **Secure Expression Evaluation**: Whitelisted operations for safe execution
+- **MCP Protocol**: Standardized service discovery and communication
+- **NumPy Integration**: Full support for NumPy's mathematical functions and array operations
+- **Type Safety**: Request/response validation with Pydantic models
+- **Batch Processing**: Execute multiple operations in a single request with result references
+- **Flexible Responses**: Configurable detail level with the `details` parameter
+- **RESTful API**: Easy integration with any client application
 
-## Installation
+## 🚀 Getting Started
 
-```bash
-# Create and activate a virtual environment
-python -m venv venv
-.\venv\Scripts\activate  # On Windows
+### Prerequisites
 
-# Install the package in development mode
-pip install -e ".[dev]"
-```
+- Python 3.8+
+- pip (Python package manager)
 
-## Development Setup
+### Installation
 
-1. Clone the repository
-2. Set up the development environment as shown above
-3. Install pre-commit hooks:
+1. **Clone the repository**:
    ```bash
-   pre-commit install
+   git clone https://github.com/yourusername/numpyc.git
+   cd numpc
    ```
 
-## Running Tests
+2. **Set up a virtual environment**:
+   ```bash
+   # Create and activate a virtual environment
+   python -m venv venv
+   .\venv\Scripts\activate  # On Windows
+   # source venv/bin/activate  # On macOS/Linux
+   ```
+
+3. **Install dependencies**:
+   ```bash
+   # Install the package in development mode with all dependencies
+   pip install -e ".[dev]"
+   ```
+
+## 🏃‍♂️ Running the Development Server
+
+To start the development server with hot-reload:
+
+```bash
+uvicorn numcpymcp.server:app --reload
+```
+
+The server will be available at `http://localhost:8000` by default.
+
+## 🚀 Deployment
+
+### Production Deployment
+
+For production deployment, it's recommended to use a production-grade ASGI server like Uvicorn with Gunicorn:
+
+1. Install production dependencies:
+   ```bash
+   pip install gunicorn uvicorn[standard]
+   ```
+
+2. Run the server with Gunicorn:
+   ```bash
+   gunicorn -w 4 -k uvicorn.workers.UvicornWorker numcpymcp.server:app
+   ```
+
+### Container Deployment
+
+A `Dockerfile` is provided for containerized deployments:
+
+```bash
+# Build the image
+docker build -t numpymcp .
+
+# Run the container
+docker run -d -p 8000:8000 numpymcp
+```
+
+## 🧪 Testing
+
+Run the test suite with:
 
 ```bash
 pytest
 ```
 
-## License
+For test coverage report:
 
-MIT
+```bash
+pytest --cov=numcpymcp tests/
+```
+
+## 🤝 Contributing
+
+We welcome contributions from the community! Here's how you can help:
+
+1. Fork the repository
+2. Create a new branch for your feature or bugfix
+3. Make your changes and add tests
+4. Ensure all tests pass
+5. Submit a pull request with a clear description of your changes
+
+### Development Setup
+
+1. Install pre-commit hooks for code quality:
+   ```bash
+   pre-commit install
+   ```
+
+2. Make sure your code passes all pre-commit checks before committing.
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## 📚 Documentation
+
+For detailed API documentation and usage examples, please refer to the [GUIDE.md](GUIDE.md) file.

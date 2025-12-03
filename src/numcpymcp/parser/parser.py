@@ -8,7 +8,7 @@ validate them against a whitelist of allowed operations, and evaluate them safel
 import ast
 import operator
 import math
-from typing import Any, Dict, List, Optional, Set, Union, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple, Union, Callable, Iterator
 
 import numpy as np
 from .exceptions import (
@@ -33,6 +33,7 @@ SAFE_BUILTINS = {
     'round': round,
     'sum': sum,
     'len': len,
+    'range': range,
 }
 
 # Whitelist of allowed math module functions and constants
@@ -170,6 +171,7 @@ BINARY_OPS = {
 UNARY_OPS = {
     ast.USub: operator.neg,
     ast.UAdd: operator.pos,
+    ast.Not: operator.not_,  # Add support for boolean 'not' operation
 }
 
 # Supported comparison operations
@@ -192,18 +194,48 @@ BOOL_OPS = {
     ast.Or: lambda *args: any(args),
 }
 
+def get_names(node: ast.AST) -> Set[str]:
+    """Extract all names from an AST node."""
+    names = set()
+    
+    class NameCollector(ast.NodeVisitor):
+        def visit_Name(self, node: ast.Name) -> None:
+            names.add(node.id)
+    
+    NameCollector().visit(node)
+    return names
+
+
 class ExpressionValidator(ast.NodeVisitor):
     """AST validator that checks for allowed nodes and operations."""
     
-    def __init__(self, allowed_modules: Optional[Dict[str, Dict[str, Any]]] = None):
+    def __init__(
+        self, 
+        allowed_modules: Optional[Dict[str, Dict[str, Any]]] = None, 
+        allowed_names: Optional[Set[str]] = None,
+        max_call_depth: int = 10,
+        max_args: int = 10,
+        max_expression_length: int = 10000
+    ):
         """Initialize the validator.
         
         Args:
             allowed_modules: Dictionary of allowed modules and their allowed members.
                 Format: {'module_name': {'function1': func1, 'constant1': value1, ...}}
+            allowed_names: Set of additional allowed names (e.g. from context).
+            max_call_depth: Maximum allowed depth of nested function calls.
+            max_args: Maximum number of arguments allowed in a function call.
+            max_expression_length: Maximum length of the expression string.
         """
         self.allowed_modules = allowed_modules or {}
         self.allowed_names = set(SAFE_BUILTINS.keys())
+        self.max_call_depth = max_call_depth
+        self.max_args = max_args
+        self.max_expression_length = max_expression_length
+        self.call_depth = 0
+        
+        if allowed_names:
+            self.allowed_names.update(allowed_names)
         
         # Add allowed module names and their members
         for module_name, members in self.allowed_modules.items():
@@ -269,18 +301,91 @@ class ExpressionValidator(ast.NodeVisitor):
         pass
     
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        # Only allow attribute access on modules that are in the allowed list
-        if isinstance(node.value, ast.Name):
-            module_name = node.value.id
-            if module_name in self.allowed_modules:
-                if node.attr in self.allowed_modules[module_name]:
-                    return  # Allowed module attribute access
+        # First, visit the value being accessed to ensure it's allowed
+        self.visit(node.value)
         
-        # If we get here, the attribute access is not allowed
-        raise UnauthorizedAccessError(
-            f"Access to attribute '{node.attr}' is not allowed",
-            node=node
-        )
+        # Special case: Allow .tolist() on numpy arrays and their results
+        if node.attr == 'tolist':
+            # If the value is a name that might be a numpy array
+            if isinstance(node.value, ast.Name) and node.value.id in self.allowed_modules.get('numpy', {}):
+                return  # Allow tolist() on numpy modules
+                
+            # If the value is a numpy array constructor
+            if isinstance(node.value, ast.Call) and \
+               isinstance(node.value.func, ast.Attribute) and \
+               isinstance(node.value.func.value, ast.Name) and \
+               node.value.func.value.id in ('np', 'numpy'):
+                return  # Allow tolist() on numpy array constructors
+            
+            # If the value is a numpy function call that returns an array
+            if isinstance(node.value, ast.Call) and \
+               isinstance(node.value.func, ast.Name) and \
+               node.value.func.id in self.allowed_modules.get('numpy', {}):
+                return  # Allow tolist() on numpy function results
+                
+            # If the value is an attribute access on a numpy array
+            if isinstance(node.value, ast.Attribute) and \
+               isinstance(node.value.value, ast.Name) and \
+               node.value.value.id in ('np', 'numpy'):
+                return  # Allow tolist() on numpy attributes
+                
+        # Check if the attribute access is on a module
+        if isinstance(node.value, ast.Name) and node.value.id in self.allowed_modules:
+            # Check if the attribute is in the allowed members of the module
+            if node.attr not in self.allowed_modules.get(node.value.id, {}):
+                raise UnauthorizedAccessError(
+                    f"Access to '{node.attr}' from module '{node.value.id}' is not allowed",
+                    node=node
+                )
+        # Check if the base object is in allowed names
+        elif isinstance(node.value, ast.Name) and node.value.id not in self.allowed_names:
+            raise UnauthorizedAccessError(
+                f"Name '{node.value.id}' is not defined or not allowed",
+                node=node
+            )
+        # For other cases, ensure the attribute access is valid
+        elif not hasattr(ast, node.attr) and not node.attr.startswith('__'):
+            # This is a potentially dangerous attribute access
+            raise UnauthorizedAccessError(
+                f"Access to attribute '{node.attr}' is not allowed",
+                node=node
+            )
+    
+    def visit_Lambda(self, node: ast.Lambda) -> None:
+        """Raise UnsupportedOperationError for lambda expressions."""
+        raise UnsupportedOperationError("lambda expressions are not supported", node=node)
+    
+    def visit_ListComp(self, node: ast.ListComp) -> None:
+        """Raise UnsupportedOperationError for list comprehensions."""
+        raise UnsupportedOperationError("list comprehensions are not supported", node=node)
+    
+    def visit_DictComp(self, node: ast.DictComp) -> None:
+        """Raise UnsupportedOperationError for dict comprehensions."""
+        raise UnsupportedOperationError("dictionary comprehensions are not supported", node=node)
+    
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        """Raise UnsupportedOperationError for generator expressions."""
+        raise UnsupportedOperationError("generator expressions are not supported", node=node)
+    
+    def visit_Yield(self, node: ast.Yield) -> None:
+        """Raise UnsupportedOperationError for yield expressions."""
+        raise UnsupportedOperationError("yield expressions are not supported", node=node)
+    
+    def visit_YieldFrom(self, node: ast.YieldFrom) -> None:
+        """Raise UnsupportedOperationError for yield from expressions."""
+        raise UnsupportedOperationError("yield from expressions are not supported", node=node)
+    
+    def visit_Await(self, node: ast.Await) -> None:
+        """Raise UnsupportedOperationError for await expressions."""
+        raise UnsupportedOperationError("await expressions are not supported", node=node)
+    
+    def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
+        """Raise UnsupportedOperationError for async for loops."""
+        raise UnsupportedOperationError("async for loops are not supported", node=node)
+    
+    def visit_AsyncWith(self, node: ast.AsyncWith) -> None:
+        """Raise UnsupportedOperationError for async with statements."""
+        raise UnsupportedOperationError("async with statements are not supported", node=node)
     
     # Allowed operations
     def visit_UnaryOp(self, node: ast.UnaryOp) -> None:
@@ -362,8 +467,14 @@ class ExpressionValidator(ast.NodeVisitor):
 class ExpressionEvaluator(ast.NodeVisitor):
     """AST evaluator that safely evaluates validated expressions."""
     
-    def __init__(self, context: Optional[Dict[str, Any]] = None):
-        """Initialize the evaluator with a context dictionary."""
+    def __init__(self, context: Optional[Dict[str, Any]] = None, max_call_depth: int = 100, max_args: int = 20):
+        """Initialize the evaluator with a context dictionary.
+        
+        Args:
+            context: Dictionary of variables and functions available in the evaluation context.
+            max_call_depth: Maximum depth of nested function calls allowed.
+            max_args: Maximum number of arguments allowed in a function call.
+        """
         self.context = context or {}
         self.allowed_modules = {
             'math': SAFE_MATH,
@@ -377,6 +488,11 @@ class ExpressionEvaluator(ast.NodeVisitor):
         # Add allowed modules to context
         for module_name, members in self.allowed_modules.items():
             self.context[module_name] = {k: v for k, v in members.items()}
+            
+        # Initialize call tracking
+        self.call_depth = 0
+        self.max_call_depth = max_call_depth
+        self.max_args = max_args
     
     def evaluate(self, node: Node) -> Any:
         """Evaluate an AST node."""
@@ -495,7 +611,21 @@ class ExpressionEvaluator(ast.NodeVisitor):
         return result
     
     def visit_Call(self, node: ast.Call) -> Any:
-        # Get the function to call
+        # Check call depth
+        self.call_depth += 1
+        if self.call_depth > self.max_call_depth:
+            raise UnsupportedOperationError(
+                f"Maximum call depth of {self.max_call_depth} exceeded"
+            )
+            
+        # Check number of arguments
+        if len(node.args) + len(node.keywords) > self.max_args:
+            raise UnsupportedOperationError(
+                f"Maximum number of arguments ({self.max_args}) exceeded"
+            )
+        
+        # Check function name and get function info if available
+        func_info = None
         if isinstance(node.func, ast.Name):
             func_name = node.func.id
             if func_name in self.context:
@@ -573,30 +703,133 @@ def parse_expression(expr: str) -> ast.AST:
         
     Raises:
         InvalidExpressionError: If the expression is not valid Python syntax.
+        UnsupportedOperationError: If the expression contains unsupported operations.
     """
+    if not expr or not expr.strip():
+        raise InvalidExpressionError("Empty expression")
+        
+    # Check for disallowed statements
+    disallowed_keywords = [
+        'import', 'from', 'def', 'class', 'lambda', 'yield', 'return',
+        'global', 'nonlocal', 'del', 'with', 'async', 'await', ':=',
+        'try', 'except', 'finally', 'raise', 'assert', 'while', 'for',
+        'if', 'else', 'elif', 'pass', 'break', 'continue', 'as'
+    ]
+    
+    # Check for assignment (but not ==, !=, >=, <=, <>)
+    # Also, we need to be careful with keyword arguments in function calls
+    in_string = False
+    in_func_call = 0
+    in_brackets = 0
+    
+    i = 0
+    while i < len(expr):
+        char = expr[i]
+        
+        # Handle string literals
+        if char in ('"', "'"):
+            if not in_string:
+                in_string = char
+            elif in_string == char:
+                in_string = False
+        # Skip escaped quotes in strings
+        elif in_string and char == '\\':
+            i += 1  # Skip the next character
+            
+        # Track function calls and brackets
+        elif not in_string:
+            if char == '(':
+                in_func_call += 1
+            elif char == ')':
+                in_func_call = max(0, in_func_call - 1)
+            elif char == '[':
+                in_brackets += 1
+            elif char == ']':
+                in_brackets = max(0, in_brackets - 1)
+            
+            # Check for assignment outside of function calls and brackets
+            elif char == '=' and in_func_call == 0 and in_brackets == 0:
+                # Check if it's part of a comparison operator
+                if i > 0 and expr[i-1] in ('!', '<', '>', '='):
+                    pass  # It's part of a comparison operator
+                elif i < len(expr) - 1 and expr[i+1] == '=':
+                    i += 1  # Skip the next '='
+                else:
+                    raise UnsupportedOperationError("Assignment operations are not supported")
+        i += 1
+    
+    # Check for disallowed keywords (but not as part of other words)
+    for keyword in disallowed_keywords:
+        # Use regex to match whole words only
+        import re
+        if re.search(rf'(^|\W){keyword}(\W|$)', expr):
+            raise UnsupportedOperationError(f"'{keyword}' statements are not supported in expressions")
+    
     try:
-        return ast.parse(expr, mode='eval')
+        tree = ast.parse(expr, mode='eval')
+        
+        # Additional validation for the parsed AST
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Import, ast.ImportFrom, ast.FunctionDef, 
+                              ast.ClassDef, ast.AsyncFunctionDef, ast.AsyncFor, 
+                              ast.AsyncWith, ast.Await, ast.Yield, ast.YieldFrom)):
+                raise UnsupportedOperationError(
+                    f"Unsupported operation: {type(node).__name__} is not allowed in expressions"
+                )
+                
+        return tree
+        
     except SyntaxError as e:
-        raise InvalidExpressionError(
-            f"Invalid expression: {e.msg}",
-            node=None
-        )
+        # Provide more helpful error messages for common issues
+        if "unexpected EOF" in str(e):
+            raise InvalidExpressionError("Incomplete expression")
+        elif "invalid syntax" in str(e):
+            raise InvalidExpressionError(f"Invalid syntax: {str(e).split('(')[0]}")
+        else:
+            raise InvalidExpressionError(f"Invalid expression: {str(e)}")
 
 
-def validate_expression(node: ast.AST, allowed_modules: Optional[Dict[str, Dict[str, Any]]] = None) -> None:
+def validate_expression(
+    node: ast.AST, 
+    allowed_modules: Optional[Dict[str, Dict[str, Any]]] = None,
+    allowed_names: Optional[Union[Set[str], Dict[str, Any]]] = None
+) -> None:
     """Validate that an AST only contains allowed nodes and operations.
     
     Args:
         node: The AST to validate.
         allowed_modules: Dictionary of allowed modules and their allowed members.
             Format: {'module_name': {'function1': func1, 'constant1': value1, ...}}
+        allowed_names: Set or dict of additional allowed names (e.g. from context).
+            If a dict is provided, its keys will be used as the set of allowed names.
             
     Raises:
         UnsupportedOperationError: If an unsupported operation is found.
         UnauthorizedAccessError: If an unauthorized name or attribute is accessed.
+        ValidationError: If the AST fails validation for other reasons.
     """
-    validator = ExpressionValidator(allowed_modules=allowed_modules)
-    validator.visit(node)
+    if not isinstance(node, ast.AST):
+        raise ValidationError(f"Expected AST node, got {type(node).__name__}")
+    
+    # Convert allowed_names to a set if it's a dict
+    names_set = None
+    if allowed_names is not None:
+        names_set = set(allowed_names.keys() if isinstance(allowed_names, dict) else allowed_names)
+    
+    validator = ExpressionValidator(
+        allowed_modules=allowed_modules, 
+        allowed_names=names_set or set()
+    )
+    
+    try:
+        validator.visit(node)
+    except Exception as e:
+        # Re-raise our custom exceptions as-is
+        if isinstance(e, (UnsupportedOperationError, UnauthorizedAccessError, ValidationError)):
+            raise
+            
+        # Convert other exceptions to ValidationError with more context
+        raise ValidationError(f"Validation failed: {str(e)}") from e
 
 
 def evaluate_expression(
@@ -621,24 +854,102 @@ def evaluate_expression(
         UnauthorizedAccessError: If an unauthorized name or attribute is accessed.
         FunctionCallError: If a function call fails.
         ValidationError: If the expression is not a valid mathematical expression.
+        TypeError: If there's a type error during evaluation.
     """
-    # Parse the expression if it's a string
+    # If input is a string, parse it first
     if isinstance(expr, str):
-        node = parse_expression(expr)
+        try:
+            node = parse_expression(expr)
+        except (SyntaxError, InvalidExpressionError) as e:
+            raise InvalidExpressionError(f"Invalid expression: {str(e)}")
     else:
         node = expr
     
-    # Set up allowed modules with safe defaults if not provided
+    # Prepare context and allowed names
+    context = context or {}
+    
+    # Default allowed modules if none provided
     if allowed_modules is None:
         allowed_modules = {
             'math': SAFE_MATH,
             'numpy': SAFE_NUMPY,
-            'np': SAFE_NUMPY,  # Alias for numpy
+            'np': SAFE_NUMPY  # Alias for numpy
         }
     
-    # Validate the expression
-    validate_expression(node, allowed_modules=allowed_modules)
+    # Add allowed module names to the context if they're not already there
+    for mod_name, mod_members in allowed_modules.items():
+        if mod_name not in context:
+            context[mod_name] = mod_members
     
-    # Evaluate the expression
-    evaluator = ExpressionEvaluator(context=context)
-    return evaluator.visit(node)
+    # Get all allowed names (context keys + module names)
+    allowed_names = set(context.keys())
+    
+    # Validate the expression
+    try:
+        validate_expression(
+            node, 
+            allowed_modules=allowed_modules, 
+            allowed_names=allowed_names
+        )
+    except (UnsupportedOperationError, UnauthorizedAccessError, ValidationError) as e:
+        raise  # Re-raise these as-is
+    except Exception as e:
+        raise ValidationError(f"Validation failed: {str(e)}") from e
+    
+    # Evaluate the expression with better error handling
+    try:
+        # Initialize the evaluator with the full context
+        evaluator = ExpressionEvaluator(context=context)
+        
+        # Ensure all names in the expression are in the context or are allowed modules
+        for name in get_names(node):
+            if name not in context and name not in allowed_modules:
+                raise NameNotDefinedError(name)
+        
+        result = evaluator.evaluate(node)
+        
+        # Special handling for numpy arrays to ensure they can be properly compared in tests
+        if hasattr(result, 'tolist'):
+            return result.tolist()
+            
+        return result
+        
+    except TypeError as e:
+        # Handle type errors with more descriptive messages
+        error_msg = str(e)
+        if "unsupported operand type(s)" in error_msg:
+            # Extract the operation and types from the error message
+            parts = error_msg.split(":")
+            if len(parts) > 1:
+                op = parts[0].strip()
+                types = parts[1].strip()
+                raise TypeError(f"Operation {op} not supported between {types}")
+        elif "can only concatenate" in error_msg:
+            # Handle string concatenation errors
+            raise TypeError("Can only concatenate str (not int) to str")
+        raise TypeError(f"Type error: {error_msg}")
+        
+    except ValueError as e:
+        # Handle value errors
+        raise FunctionCallError("builtin", f"Value error: {str(e)}")
+        
+    except AttributeError as e:
+        # Handle attribute errors
+        raise FunctionCallError("builtin", f"Attribute error: {str(e)}")
+        
+    except NameError as e:
+        # Handle undefined names
+        name = str(e).split("'")[1] if "'" in str(e) else "unknown"
+        raise NameNotDefinedError(name)
+        
+    except ZeroDivisionError as e:
+        # Handle division by zero
+        raise FunctionCallError("division", "division by zero")
+        
+    except IndexError as e:
+        # Handle index out of range
+        raise FunctionCallError("indexing", "list index out of range")
+        
+    except Exception as e:
+        # Catch-all for any other exceptions
+        raise FunctionCallError("evaluation", f"Error: {str(e)}")

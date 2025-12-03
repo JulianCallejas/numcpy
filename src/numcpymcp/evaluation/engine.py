@@ -9,6 +9,10 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Union, Tuple
 
 import numpy as np
+import asyncio
+import cProfile
+import pstats
+import io
 from ast import AST
 
 from ..parser import parse_expression, validate_expression, evaluate_expression
@@ -53,40 +57,41 @@ class EvaluationEngine:
             config: Configuration dictionary for the evaluation engine.
         """
         self.config = config or {}
-        self.max_array_size = self.config.get('max_array_size', 1_000_000)  # 1M elements
+        self.max_array_size = self.config.get('max_array_size', 1_000_000)
         self.max_recursion_depth = self.config.get('max_recursion_depth', 10)
-        self.timeout = self.config.get('timeout', 10.0)  # seconds
+        self.timeout = self.config.get('timeout', 10.0)
     
-    async def evaluate(
+    def _evaluate_sync(
         self,
         expression: str,
-        context: Optional[Dict[str, Any]] = None,
-        **kwargs
+        context: Dict[str, Any],
+        profile: bool = False
     ) -> EvaluationResult:
-        """
-        Evaluate a mathematical expression in the MCP context.
-        
-        Args:
-            expression: The mathematical expression to evaluate.
-            context: Optional context dictionary with variables and functions.
-            **kwargs: Additional evaluation options.
-            
-        Returns:
-            An EvaluationResult object containing the result or error information.
-        """
+        """Synchronous evaluation logic to be run in a thread."""
         try:
+            # Profiler setup
+            profiler = None
+            if profile:
+                profiler = cProfile.Profile()
+                profiler.enable()
+
             # Parse and validate the expression
             node = parse_expression(expression)
+            
             # Pass allowed modules for validation
             allowed_modules = {
                 'math': {k: v for k, v in __import__('math').__dict__.items() if not k.startswith('_')},
                 'numpy': {k: v for k, v in np.__dict__.items() if not k.startswith('_')},
                 'np': {k: v for k, v in np.__dict__.items() if not k.startswith('_')},
             }
-            validate_expression(node, allowed_modules=allowed_modules)
+            validate_expression(
+                node, 
+                allowed_modules=allowed_modules,
+                allowed_names=set(context.keys())
+            )
             
             # Prepare evaluation context
-            eval_context = self._prepare_context(context or {})
+            eval_context = self._prepare_context(context)
             
             # Evaluate the expression
             result = evaluate_expression(node, context=eval_context)
@@ -98,13 +103,26 @@ class EvaluationEngine:
             # Format the result
             formatted_result = format_result(result)
             
+            # Collect profile stats
+            profile_stats = None
+            if profiler:
+                profiler.disable()
+                s = io.StringIO()
+                ps = pstats.Stats(profiler, stream=s).sort_stats('cumulative')
+                ps.print_stats(20)  # Top 20 calls
+                profile_stats = s.getvalue()
+
+            metadata = {
+                'evaluated': True,
+                'type': type(result).__name__,
+            }
+            if profile_stats:
+                metadata['profile'] = profile_stats
+
             return EvaluationResult(
                 success=True,
                 result=formatted_result,
-                metadata={
-                    'evaluated': True,
-                    'type': type(result).__name__,
-                }
+                metadata=metadata
             )
             
         except (ExpressionError, ArraySizeError, EvaluationError) as e:
@@ -132,6 +150,57 @@ class EvaluationEngine:
             return EvaluationResult(
                 success=False,
                 error=error_info,
+                metadata={'evaluated': False}
+            )
+
+    async def evaluate(
+        self,
+        expression: str,
+        context: Optional[Dict[str, Any]] = None,
+        profile: bool = False,
+        **kwargs
+    ) -> EvaluationResult:
+        """
+        Evaluate a mathematical expression in the MCP context.
+        
+        Args:
+            expression: The mathematical expression to evaluate.
+            context: Optional context dictionary with variables and functions.
+            profile: Whether to profile the evaluation.
+            **kwargs: Additional evaluation options.
+            
+        Returns:
+            An EvaluationResult object containing the result or error information.
+        """
+        try:
+            # Run evaluation in a separate thread with timeout
+            return await asyncio.wait_for(
+                asyncio.to_thread(
+                    self._evaluate_sync,
+                    expression,
+                    context or {},
+                    profile
+                ),
+                timeout=self.timeout
+            )
+            
+        except asyncio.TimeoutError:
+            logger.error("Evaluation timed out after %.2fs", self.timeout)
+            return EvaluationResult(
+                success=False,
+                error={
+                    'code': -32002,
+                    'message': f'Evaluation timed out after {self.timeout}s',
+                    'data': {'timeout': self.timeout}
+                },
+                metadata={'evaluated': False, 'timeout': True}
+            )
+        except Exception as e:
+            # This catches errors from asyncio.wait_for itself or other async issues
+            logger.error("Async evaluation error: %s", str(e), exc_info=True)
+            return EvaluationResult(
+                success=False,
+                error=format_error(e),
                 metadata={'evaluated': False}
             )
     

@@ -1,65 +1,124 @@
-# NumPy Calculation Engine (nmcp)
+# NumPy Calculation Engine (numcpy)
 
 ## Overview
-This project must be a MCP (Model Context Protocol) server that provides secure numerical computation capabilities.
+A secure, high-performance MCP (Model Context Protocol) server that provides validated, sandboxed access to NumPy's mathematical functions. The server acts as a safe execution environment for numerical computations, preventing malicious or resource-intensive operations while maintaining the full power of NumPy's mathematical capabilities.
 
-A secure, high-performance computation server that provides validated, sandboxed access to NumPy's mathematical functions. The server acts as a safe execution environment for numerical computations, preventing malicious or resource-intensive operations while maintaining the full power of NumPy's mathematical capabilities.
+## Key Features
 
-## Core Features
-
-### 1. Expression Evaluation
-- **Text Expression Mode**: Evaluate mathematical expressions as strings (e.g., `3 * numcpy.sin(0.5) + numcpy.sqrt(9)`)
-- **Structured JSON Mode**: Direct function calls with explicit arguments
-- **Operation Tree Generation**: Detailed breakdown of expression evaluation
+### 1. Core Functionality
+- **Expression Evaluation**: Support for mathematical expressions with NumPy functions
+- **Structured JSON API**: Clean, well-documented API endpoints
+- **Batch Processing**: Execute multiple operations in a single request
+- **Function Discovery**: List all available functions with documentation
 
 ### 2. Security
-- AST-based parsing with strict node validation
-- Function whitelisting with `numcpy.` prefix
-- Array size limitations to prevent memory exhaustion
-- No arbitrary code execution
+- **Sandboxed Execution**: Isolated environment for safe computation
+- **Input Validation**: Strict validation of all inputs
+- **Rate Limiting**: Protection against abuse and DoS attacks
+- **Secure Defaults**: Safe configuration out of the box
 
-### 3. Performance
-- Efficient AST parsing and validation
-- Asynchronous request handling
-- Configurable resource limits
+## API Endpoints
+
+### 1. Expression Evaluation (`/evaluate`)
+- **Text Expression Mode**: Evaluate mathematical expressions as strings
+  ```json
+  {
+    "expression": "3 * numcpy.sin(0.5) + numcpy.sqrt(9)",
+    "variables": {"x": 2.5},
+    "include_tree": true,
+    "profile": false
+  }
+  ```
+
+### 2. Batch Execution (`/execute`)
+- Execute multiple operations in a single request
+- Reference results from previous operations using `$ref`
+- Shared context across operations
+- Detailed error reporting for each operation
+
+### 3. Function Discovery (`/list_functions`)
+- List all available functions
+- Filter by category (builtins, math, numpy)
+- Search by function name
+- Get detailed function information
+
+### 4. Server Configuration (`/get_config`)
+- View server settings and limits
+- Check service version and capabilities
+- Verify security settings
 
 ## Technical Specifications
 
-### Input Modes
-1. **Text Expression**
-   ```
-   "3 * nmcp.sin(0.5) + nmcp.sqrt(9)"
-   ```
-
-2. **Structured JSON**
+### Input Format
+1. **Expression Evaluation**
    ```json
    {
-     "operation": "numcpy.sin",
-     "args": [0.5]
+     "jsonrpc": "2.0",
+     "method": "evaluate",
+     "params": {
+       "expression": "3 * numcpy.sin(0.5) + numcpy.sqrt(9)",
+       "variables": {"x": 2.5},
+       "include_tree": true,
+       "profile": false
+     },
+     "id": "request-123"
    }
    ```
 
-### Output Format
-```json
-{
-  "executed": [
-    {
-      "function": "numcpy.sin",
-      "args": [0.5],
-      "result": 0.4794255386
-    },
-    {
-      "operation_tree": {
-        "type": "BinOp",
-        "operator": "Add",
-        "left": {"call": "numcpy.sin(0.5)"},
-        "right": {"call": "numcpy.sqrt(9)"}
-      }
-    }
-  ],
-  "final_result": 4.4382766158
-}
-```
+2. **Batch Execution**
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "method": "execute",
+     "params": {
+       "operations": [
+         {
+           "id": "op1",
+           "expression": "numcpy.array([1, 2, 3])"
+         },
+         {
+           "id": "op2",
+           "expression": "numcpy.sum($ref.op1) * 2"
+         }
+       ]
+     },
+     "id": "batch-request-456"
+   }
+   ```
+
+### Response Format
+
+1. **Successful Evaluation**
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "result": {
+       "success": true,
+       "result": 4.4382766158,
+       "metadata": {
+         "type": "float",
+         "evaluated": true
+       }
+     },
+     "id": "request-123"
+   }
+   ```
+
+2. **Error Response**
+   ```json
+   {
+     "jsonrpc": "2.0",
+     "error": {
+       "code": -32602,
+       "message": "Invalid parameters",
+       "data": {
+         "type": "ValidationError",
+         "details": "Invalid expression syntax"
+       }
+     },
+     "id": "request-123"
+   }
+   ```
 
 ### Error Handling
 All errors follow the structure:
@@ -72,30 +131,86 @@ All errors follow the structure:
 }
 ```
 
-## Constraints
+## Configuration
 
-### 1. Security Constraints
-- No `eval()` or arbitrary code execution
-- Only whitelisted NumPy functions allowed
-- Strict AST validation
-- No access to Python internals
+### Server Configuration
+```python
+class ServerConfig:
+    host: str = "0.0.0.0"
+    port: int = 8000
+    debug: bool = False
+    log_level: str = "info"
+    workers: int = 1
+```
 
-### 2. Resource Constraints
-- Maximum array size: 100,000 elements (configurable)
-- Memory usage limits
-- Timeout for long-running operations
+### Security Settings
+- **Rate Limiting**: Configurable rate limits for API endpoints
+- **CORS**: Configurable CORS settings
+- **Request Validation**: Strict input validation for all endpoints
+- **Error Handling**: Comprehensive error responses with appropriate HTTP status codes
 
-### 3. Interface Constraints
-- All functions must be prefixed with `nmcp.`
-- Only supported AST nodes allowed
-- Deterministic results required
-- No side effects between requests
+### Resource Limits
+- **Max Array Size**: 1,000,000 elements (configurable)
+- **Max Recursion Depth**: 10 levels (configurable)
+- **Request Timeout**: 30 seconds (configurable)
+- **Max Operations per Batch**: 50 operations
+- **Max Expression Length**: 10,000 characters
 
 ## Dependencies
 - Python 3.9+
-- Mcp
+- FastAPI
+- Pydantic v2+
 - NumPy
-- Pydantic
+- uvicorn
+- python-multipart
+- python-jose[cryptography]
+- passlib[bcrypt]
+
+## Development
+
+### Setup
+```bash
+# Install dependencies
+pip install -r requirements-dev.txt
+
+# Run tests
+pytest
+
+# Start development server
+uvicorn numcpymcp.server:app --reload
+```
+
+### Testing
+```bash
+# Run unit tests
+pytest tests/
+
+# Run with coverage
+pytest --cov=numcpymcp tests/
+
+# Run type checking
+mypy numcpymcp/
+```
+
+## Deployment
+
+### Production
+```bash
+# Build Docker image
+docker build -t numcpy .
+
+# Run container
+docker run -d -p 8000:8000 numcpy
+```
+
+### Environment Variables
+- `NUMCPY_HOST`: Server host (default: 0.0.0.0)
+- `NUMCPY_PORT`: Server port (default: 8000)
+- `NUMCPY_DEBUG`: Enable debug mode (default: false)
+- `NUMCPY_LOG_LEVEL`: Logging level (default: info)
+- `NUMCPY_MAX_ARRAY_SIZE`: Maximum array size (default: 1000000)
+- `NUMCPY_MAX_RECURSION_DEPTH`: Maximum recursion depth (default: 10)
+- `NUMCPY_TIMEOUT`: Request timeout in seconds (default: 30)
 
 ## Error Types
 - `ValidationError`: Invalid expression or node type
