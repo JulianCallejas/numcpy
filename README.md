@@ -46,7 +46,7 @@ A secure and efficient calculation engine using NumPy, exposed as an MCP (Model-
 To start the development server with hot-reload:
 
 ```bash
-uvicorn numcpymcp.server:app --reload
+uvicorn numcpymcp.app:app --reload
 ```
 
 The server will be available at `http://localhost:8000` by default.
