@@ -1,4 +1,8 @@
-# NumPy Calculation Engine (MCP Server)
+<p align="center">
+   <img src="https://res.cloudinary.com/dphleqb5t/image/upload/v1768963191/numcpy/NuMCPy-logo_wjv2is.svg" width="372" alt="NuMCPy"  />             
+</p>
+
+# NuMCPy -> NumPy Calculation Engine (MCP Server)
 
 A secure and efficient calculation engine using NumPy, exposed as an MCP (Model-Controller-Presenter) server. This project provides a robust backend service for performing numerical computations with NumPy, offering a secure way to evaluate mathematical expressions and array operations through a well-defined API.
 
@@ -22,11 +26,7 @@ A secure and efficient calculation engine using NumPy, exposed as an MCP (Model-
 ### Installation
 
 1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/yourusername/numpyc.git
-   cd numpc
-   ```
-
+   
 2. **Set up a virtual environment**:
    ```bash
    # Create and activate a virtual environment
@@ -46,7 +46,7 @@ A secure and efficient calculation engine using NumPy, exposed as an MCP (Model-
 To start the development server with hot-reload:
 
 ```bash
-uvicorn numcpymcp.app:app --reload
+uvicorn numcpy.app:app --reload
 ```
 
 The server will be available at `http://localhost:8000` by default.
@@ -64,20 +64,8 @@ For production deployment, it's recommended to use a production-grade ASGI serve
 
 2. Run the server with Gunicorn:
    ```bash
-   gunicorn -w 4 -k uvicorn.workers.UvicornWorker numcpymcp.server:app
+   gunicorn -w 4 -k uvicorn.workers.UvicornWorker numcpy.server:app
    ```
-
-### Container Deployment
-
-A `Dockerfile` is provided for containerized deployments:
-
-```bash
-# Build the image
-docker build -t numpymcp .
-
-# Run the container
-docker run -d -p 8000:8000 numpymcp
-```
 
 ## 🧪 Testing
 
@@ -90,7 +78,7 @@ pytest
 For test coverage report:
 
 ```bash
-pytest --cov=numcpymcp tests/
+pytest --cov=numcpy tests/
 ```
 
 ## 🤝 Contributing
@@ -119,3 +107,11 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 ## 📚 Documentation
 
 For detailed API documentation and usage examples, please refer to the [GUIDE.md](GUIDE.md) file.
+
+#### 🌟 You’re the superstar of our show! Thanks for lighting up our repository with your presence. We hope you enjoy exploring our code as much as we enjoyed writing it.
+
+<p align="center">
+<a href="https://github.com/JulianCallejas">
+  <img src="https://res.cloudinary.com/dphleqb5t/image/upload/v1740784502/github-jc-develop/JC-LOGO-Horizontal-170-50-thin-github_uu3b5n.svg" width="170" alt="{ jc - develop }"  /> 
+</a>
+</p>

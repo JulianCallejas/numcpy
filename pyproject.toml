@@ -47,7 +47,7 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = "test_*.py"
-addopts = "-v --cov=numcpymcp --cov-report=term-missing"
+addopts = "-v --cov=numcpy --cov-report=term-missing"
 
 [tool.black]
 line-length = 88
@@ -55,4 +55,4 @@ target-version = ["py38"]
 include = '\.pyi?$'
 
 [project.scripts]
-numcpymcp = "numcpymcp.cli:main"
+numcpy = "numcpy.cli:main"

@@ -102,7 +102,7 @@ class MCPServer:
         self._resources = {}
         
         # Initialize security logger
-        self.security_logger = SecurityLogger("numcpymcp.security")
+        self.security_logger = SecurityLogger("numcpy.security")
         
         # Initialize evaluation engine
         self.evaluation_engine = EvaluationEngine(config={

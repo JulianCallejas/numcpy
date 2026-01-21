@@ -4,7 +4,7 @@ import numpy as np
 from unittest.mock import patch, MagicMock
 import asyncio
 
-from numcpymcp.evaluation.engine import (
+from numcpy.evaluation.engine import (
     EvaluationEngine,
     EvaluationResult,
     EvaluationError,

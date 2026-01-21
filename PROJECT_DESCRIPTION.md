@@ -177,7 +177,7 @@ pip install -r requirements-dev.txt
 pytest
 
 # Start development server
-uvicorn numcpymcp.server:app --reload
+uvicorn numcpy.server:app --reload
 ```
 
 ### Testing
@@ -186,10 +186,10 @@ uvicorn numcpymcp.server:app --reload
 pytest tests/
 
 # Run with coverage
-pytest --cov=numcpymcp tests/
+pytest --cov=numcpy tests/
 
 # Run type checking
-mypy numcpymcp/
+mypy numcpy/
 ```
 
 ## Deployment

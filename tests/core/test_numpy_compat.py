@@ -11,7 +11,7 @@ with NumPy's behavior, including:
 """
 import numpy as np
 import pytest
-import numcpymcp  # Import the module being tested
+import numcpy  # Import the module being tested
 
 # This ensures the module is imported and available for coverage
 

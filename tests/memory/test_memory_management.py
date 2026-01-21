@@ -14,7 +14,7 @@ import numpy as np
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 # Import the array implementation once it's available
-# from numcpymcp import array, ndarray
+from numcpy import array, ndarray
 
 class TestMemoryManagement:
     """Test memory allocation and deallocation behavior."""

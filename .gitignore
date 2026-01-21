@@ -45,6 +45,7 @@ ENV/
 .coverage
 htmlcov/
 .pytest_cache/
+.python-version
 
 # MCP
 *.log

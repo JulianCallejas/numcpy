@@ -4,7 +4,7 @@ import numpy as np
 from decimal import Decimal
 from unittest.mock import patch, MagicMock, mock_open
 # Import the module to test
-from numcpymcp.evaluation.formatter import (
+from numcpy.evaluation.formatter import (
     MCPEncoder,
     format_result,
     format_error,
@@ -124,7 +124,7 @@ def create_mock_get_array_info():
 
 #     def setUp(self):
 #         self.mock_get_array_info = create_mock_get_array_info()
-#         self.validator_patcher = patch('numcpymcp.evaluation.validator.get_array_info', self.mock_get_array_info)
+#         self.validator_patcher = patch('numcpy.evaluation.validator.get_array_info', self.mock_get_array_info)
 #         self.mock_validator = self.validator_patcher.start()
 #         self.addCleanup(self.validator_patcher.stop)
 
@@ -154,7 +154,7 @@ def create_mock_get_array_info():
 #         self.assertEqual(result['data'], [[1, 2], [3, 4]])  # Verify data structure
 #         self.mock_get_array_info.assert_called_once_with(arr)
 
-#     @patch('numcpymcp.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
+#     @patch('numcpy.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
 #     def test_format_large_array_preview(self, mock_get_array_info):
 #         """Test formatting of large arrays with preview."""
 #         # The mock_get_array_info will handle the array info automatically
@@ -167,7 +167,7 @@ def create_mock_get_array_info():
 #         self.assertEqual(result['size'], 20)
 #         self.assertTrue(result['preview'])
 
-#     @patch('numcpymcp.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
+#     @patch('numcpy.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
 #     def test_format_numeric(self, mock_get_array_info):
 #         """Test formatting of numeric results."""
 #         # Test integer
@@ -191,7 +191,7 @@ def create_mock_get_array_info():
 #             'is_integer': False
 #         })
 
-#     @patch('numcpymcp.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
+#     @patch('numcpy.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
 #     def test_format_boolean(self, mock_get_array_info):
 #         """Test formatting of boolean results."""
 #         # The mock_get_array_info will handle the type info automatically
@@ -199,7 +199,7 @@ def create_mock_get_array_info():
 #         self.assertEqual(format_result(True), {'type': 'boolean', 'value': True})
 #         self.assertEqual(format_result(False), {'type': 'boolean', 'value': False})
 
-#     @patch('numcpymcp.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
+#     @patch('numcpy.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
 #     def test_format_string(self, mock_get_array_info):
 #         """Test formatting of string results."""
 #         # The mock_get_array_info will handle the type info automatically
@@ -209,7 +209,7 @@ def create_mock_get_array_info():
 #             {'type': 'string', 'value': 'hello'}
 #         )
 
-#     @patch('numcpymcp.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
+#     @patch('numcpy.evaluation.formatter.get_array_info', side_effect=create_mock_get_array_info())
 #     def test_format_none(self, mock_get_array_info):
 #         """Test formatting of None result."""
 #         # The mock_get_array_info will handle None automatically
@@ -305,8 +305,8 @@ def create_mock_get_array_info():
 # class TestFastDumps(unittest.TestCase):
 #     """Test cases for the fast_dumps function."""
 
-#     @patch('numcpymcp.evaluation.formatter.HAS_ORJSON', True)
-#     @patch('numcpymcp.evaluation.formatter.orjson')
+#     @patch('numcpy.evaluation.formatter.HAS_ORJSON', True)
+#     @patch('numcpy.evaluation.formatter.orjson')
 #     def test_fast_dumps_with_orjson(self, mock_orjson):
 #         """Test fast_dumps when orjson is available."""
 #         test_data = {"a": 1, "b": 2}
@@ -316,8 +316,8 @@ def create_mock_get_array_info():
 #             option=mock_orjson.OPT_SERIALIZE_NUMPY | mock_orjson.OPT_NON_STR_KEYS
 #         )
 
-#     @patch('numcpymcp.evaluation.formatter.HAS_ORJSON', False)
-#     @patch('numcpymcp.evaluation.formatter.json')
+#     @patch('numcpy.evaluation.formatter.HAS_ORJSON', False)
+#     @patch('numcpy.evaluation.formatter.json')
 #     def test_fast_dumps_without_orjson(self, mock_json):
 #         """Test fast_dumps when orjson is not available."""
 #         test_data = {"a": 1, "b": 2}
